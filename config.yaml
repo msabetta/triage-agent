@@ -1,0 +1,18 @@
+llm:
+  provider: ollama            # ollama | anthropic
+  model: llama3.1
+  base_url: http://ollama:11434
+
+sources:
+  alertmanager:
+    enabled: true
+  cloudera:
+    enabled: true
+  email:
+    enabled: false            # attivare quando definito il flusso ticket
+  generic:
+    enabled: false
+    mapping:
+      title: event.name
+      resource: obj.id
+      severity: event.level
