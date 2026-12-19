@@ -1,41 +1,41 @@
 # triage-agent
 
-Agente di **triage in sola lettura** per infrastruttura Cloudera CDP, Kubernetes e RHEL.
-Riceve un alert, raccoglie contesto con tool in sola lettura, produce una diagnosi con ipotesi ordinate e comandi di verifica. **Non esegue mai modifiche.**
+**Read-only triage agent** for Cloudera CDP, Kubernetes and RHEL infrastructure.
+It receives an alert, collects context with read-only tools, and produces a diagnosis with ranked hypotheses and verification commands. **It never executes changes.**
 
-## Architettura
+## Architecture
 
 ```
 Alertmanager ─┐                       ┌─> collect_context (kubectl get/describe/logs)
 Cloudera CM ──┼─> /webhook/{source} ──┤
-Email/Generic ┘   (HMAC verificato)   └─> diagnose (LLM plug-in, redazione prima dell'invio)
+Email/Generic ┘   (HMAC verified)     └─> diagnose (pluggable LLM, redaction before sending)
 ```
 
-- **Sorgenti** (`agent/sources/`): ogni sorgente traduce il proprio payload in `NormalizedAlert`. Aggiungere una sorgente = aggiungere un file e registrarlo in `agent/sources/__init__.py`.
-- **Modello** (`agent/llm/`): interfaccia `LLMProvider.complete(system, user)`. Provider inclusi: `ollama`, `anthropic`. Scelta in `config.yaml`.
-- **Tool** (`agent/tools/`): unici punti di contatto con il cluster. `k8s.py` ammette solo `get`, `describe`, `logs`. `cdp.py` ammette solo `GET` verso l'API di Cloudera Manager.
-- **Skill** (`skills/`): runbook in `SKILL.md`, da iniettare nel prompt in base all'alert.
-- **Redazione** (`agent/redaction.py`): maschera IP, password, token e JWT prima di ogni chiamata al modello.
+- **Sources** (`agent/sources/`): each source translates its own payload into a `NormalizedAlert`. Adding a source means adding one file and registering it in `agent/sources/__init__.py`.
+- **Model** (`agent/llm/`): interface `LLMProvider.complete(system, user)`. Included providers: `ollama`, `anthropic`. Selected in `config.yaml`.
+- **Tools** (`agent/tools/`): the only points of contact with the cluster. `k8s.py` allows only `get`, `describe`, `logs`. `cdp.py` allows only `GET` requests to the Cloudera Manager API.
+- **Skills** (`skills/`): runbooks in `SKILL.md`, injected into the prompt based on the alert.
+- **Redaction** (`agent/redaction.py`): masks IPs, passwords, tokens and JWTs before every call to the model.
 
-## Struttura
+## Structure
 
 ```
 triage-agent/
 ├── agent/
-│   ├── graph.py          # grafo LangGraph: collect_context -> diagnose
+│   ├── graph.py          # LangGraph graph: collect_context -> diagnose
 │   ├── state.py
-│   ├── prompts.py        # prompt di sistema
+│   ├── prompts.py        # system prompt
 │   ├── redaction.py
-│   ├── sources/          # adapter: alertmanager, cloudera, email, generic
-│   ├── llm/              # provider: ollama, anthropic + factory
-│   └── tools/            # k8s.py, cdp.py (sola lettura)
+│   ├── sources/          # adapters: alertmanager, cloudera, email, generic
+│   ├── llm/              # providers: ollama, anthropic + factory
+│   └── tools/            # k8s.py, cdp.py (read-only)
 ├── bridge/
-│   └── cm_bridge.py      # eseguito da Cloudera Manager: salva grezzo, firma, inoltra
+│   └── cm_bridge.py      # run by Cloudera Manager: saves raw payload, signs, forwards
 ├── skills/
 │   └── kubernetes-pod-crashloop/SKILL.md
 ├── tests/
 │   └── test_cloudera_source.py
-├── api.py                # FastAPI, verifica firma HMAC
+├── api.py                # FastAPI, HMAC signature verification
 ├── config.yaml
 ├── Dockerfile
 ├── docker-compose.yml
@@ -43,29 +43,29 @@ triage-agent/
 └── .env.example
 ```
 
-## Avvio rapido
+## Quick start
 
 ```bash
-cp .env.example .env          # compila i valori
-openssl rand -hex 32          # genera WEBHOOK_SECRET, inseriscilo in .env
+cp .env.example .env          # fill in the values
+openssl rand -hex 32          # generate WEBHOOK_SECRET, put it in .env
 docker compose up --build
 ```
 
-Per Ollama, scarica il modello una volta:
+For Ollama, pull the model once:
 
 ```bash
 docker compose exec ollama ollama pull llama3.1
 ```
 
-Test del parser:
+Parser tests:
 
 ```bash
 pytest tests/
 ```
 
-## Configurazione
+## Configuration
 
-`config.yaml` controlla provider LLM e sorgenti abilitate:
+`config.yaml` controls the LLM provider and enabled sources:
 
 ```yaml
 llm:
@@ -76,33 +76,33 @@ sources:
   cloudera: {enabled: true}
 ```
 
-## Integrazione Cloudera Manager
+## Cloudera Manager integration
 
-- Il bridge `bridge/cm_bridge.py` è lo script che CM invoca al verificarsi di un evento (alert publisher o webhook, a seconda della configurazione di CM 7.13.4).
-- Ogni payload viene salvato grezzo in `RAW_DIR` prima dell'elaborazione: sono i campi reali da usare per allineare `agent/sources/cloudera.py`.
-- Il bridge firma il body con HMAC-SHA256 (`X-Signature`), l'agente rifiuta le richieste non firmate con 401.
+- The bridge `bridge/cm_bridge.py` is the script CM invokes when an event occurs (alert publisher or webhook, depending on the CM 7.13.4 configuration).
+- Every payload is saved raw in `RAW_DIR` before processing: these are the real fields to use to align `agent/sources/cloudera.py`.
+- The bridge signs the body with HMAC-SHA256 (`X-Signature`); the agent rejects unsigned requests with 401.
 
-## Stato
+## Status
 
-| Componente | Stato |
+| Component | Status |
 |---|---|
-| Sorgente Alertmanager | Implementata |
-| Sorgente Cloudera | Mapping da **verificare** su payload reale |
-| Sorgente email / generic | Scheletro |
-| Provider Ollama / Anthropic | Implementati |
-| Tool kubectl / CM (sola lettura) | Implementati, endpoint eventi CM da verificare |
-| Redazione | Pattern base, da validare su log reali |
-| Skill | Un esempio (CrashLoopBackOff) |
+| Alertmanager source | Implemented |
+| Cloudera source | Mapping to be **verified** against a real payload |
+| Email / generic source | Skeleton |
+| Ollama / Anthropic providers | Implemented |
+| kubectl / CM tools (read-only) | Implemented, CM events endpoint to be verified |
+| Redaction | Basic patterns, to be validated on real logs |
+| Skills | One example (CrashLoopBackOff) |
 
-## Limiti noti
+## Known limitations
 
-- Il payload Cloudera di test non è reale: il parser va allineato ai dati catturati.
-- Il path degli eventi CM e la versione API (`CM_API_VERSION`) vanno verificati sulla tua istanza.
-- La redazione con pattern regex non è una garanzia: prima di usare un provider cloud, valida su log storici.
-- Nessuna autenticazione utente sull'endpoint di diagnosi oltre alla firma HMAC del webhook.
+- The Cloudera test payload is not real: the parser must be aligned with captured data.
+- The CM events path and the API version (`CM_API_VERSION`) must be verified on your instance.
+- Regex-based redaction is not a guarantee: before using a cloud provider, validate it on historical logs.
+- No user authentication on the diagnosis endpoint beyond the webhook HMAC signature.
 
-## Sicurezza
+## Security
 
-- Nessun segreto nel repository o nelle immagini: usa `.env` o un secret manager.
-- Il kubeconfig è montato in sola lettura; conviene usare un ServiceAccount con RBAC limitato a `get`, `list`, `watch` sui namespace necessari.
-- Il bridge e l'agente devono comunicare su rete interna con TLS.
+- No secrets in the repository or in images: use `.env` or a secret manager.
+- The kubeconfig is mounted read-only; it is better to use a ServiceAccount with RBAC limited to `get`, `list`, `watch` on the required namespaces.
+- The bridge and the agent should communicate over the internal network with TLS.
