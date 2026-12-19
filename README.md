@@ -32,7 +32,14 @@ triage-agent/
 ├── bridge/
 │   └── cm_bridge.py      # run by Cloudera Manager: saves raw payload, signs, forwards
 ├── skills/
-│   └── kubernetes-pod-crashloop/SKILL.md
+│   ├── kubernetes-pod-crashloop/
+│   │    └── SKILL.md
+|   ├── cdp-hdfs-safemode/
+│   │    └── SKILL.md
+│   ├── cdp-ranger-policy-debug/
+│   │    └── SKILL.md
+│   └── rhel-systemd-service-failed/
+│        └── SKILL.md
 ├── tests/
 │   └── test_cloudera_source.py
 ├── api.py                # FastAPI, HMAC signature verification
